@@ -43,6 +43,26 @@ export function isSharedHost(host: string | null | undefined): boolean {
   if (!host) return false; host = host.toLowerCase().replace(/^www\./, '');
   return SHARED_HOSTS.has(host) || [...SHARED_HOSTS].some(h => host!.endsWith('.' + h));
 }
+/**
+ * 共享域名下“一个产品”的身份取决于站点自己的 URL 结构：
+ * 默认取前两段路径（github.com/owner/repo），但 App Store / Google Play / Hacker News 的产品标识在 id 或查询参数里，
+ * 只取前两段会让整个站点的所有条目被并成同一个产品。
+ */
+function sharedIdentity(host: string, u: URL): string | null {
+  if (host === 'apps.apple.com') {
+    const m = /\/id(\d+)(?:[/?#]|$)/.exec(u.pathname);
+    if (m) return `url:${host}/id${m[1]}`;
+  }
+  if (host === 'play.google.com') {
+    const id = u.searchParams.get('id');
+    if (id) return `url:${host}/store/apps/${id.toLowerCase()}`;
+  }
+  if (host === 'news.ycombinator.com') {
+    const id = u.searchParams.get('id');
+    if (id && /^\d+$/.test(id)) return `url:${host}/item/${id}`;
+  }
+  return null;
+}
 export function productDedupKey(p: { name: string; url?: string | null }): string {
   const n = normalizeUrl(p.url);
   if (n) {
@@ -50,7 +70,7 @@ export function productDedupKey(p: { name: string; url?: string | null }): strin
     const shared = SHARED_HOSTS.has(host) || [...SHARED_HOSTS].some(h => host.endsWith('.' + h) && (h.includes('.app') || h.includes('.site') || h === 'itch.io'));
     if (shared) {
       if (host.endsWith('.vercel.app') || host.endsWith('.netlify.app') || host.endsWith('.notion.site') || host.endsWith('.itch.io')) return 'host:' + host;
-      return 'url:' + host + u.pathname.split('/').slice(0, 3).join('/').toLowerCase();
+      return sharedIdentity(host, u) ?? 'url:' + host + u.pathname.split('/').slice(0, 3).join('/').toLowerCase();
     }
     return 'host:' + host;
   }

@@ -12,6 +12,7 @@
     "serve": "node dist-server/server.js --port 8787",
     "seed": "tsx scripts/build-seed.ts 240 --fresh && python3 scripts/compress-images.py",
     "test": "vitest run",
+    "test:node": "node --test tests/node/*.node-test.mjs",
     "test:e2e": "playwright test",
     "dist:linux": "npm run build && npm run pack:seed && electron-builder --linux AppImage tar.gz --x64",
     "dist:win": "npm run build && npm run pack:seed && electron-builder --win nsis portable --x64",
