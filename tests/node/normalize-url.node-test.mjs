@@ -17,3 +17,16 @@ test('无协议、协议相对、大写协议、带端口的写法照常规范�
   assert.equal(normalizeUrl('example.com:8080/x'), 'https://example.com:8080/x')
   assert.equal(normalizeUrl('localhost:3000'), 'https://localhost:3000')
 })
+
+test('查询参数顺序不同的同一链接规范化结果相同，跟踪参数仍被剔除', () => {
+  assert.equal(normalizeUrl('https://example.com/search?b=2&a=1'), normalizeUrl('https://example.com/search?a=1&b=2'))
+  assert.equal(normalizeUrl('https://example.com/search?b=2&utm_source=x&a=1&fbclid=z'), 'https://example.com/search?a=1&b=2')
+  assert.equal(normalizeUrl('https://example.com/?utm_medium=m'), 'https://example.com')
+})
+
+test('同一个应用的 Play 链接换参数顺序，规范化与 dedup key 都一致', () => {
+  const a = 'https://play.google.com/store/apps/details?id=com.a&hl=en'
+  const b = 'https://play.google.com/store/apps/details?hl=en&id=com.a'
+  assert.equal(normalizeUrl(a), normalizeUrl(b))
+  assert.equal(productDedupKey({ name: 'x', url: a }), productDedupKey({ name: 'x', url: b }))
+})

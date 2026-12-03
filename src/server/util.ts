@@ -24,6 +24,7 @@ export function normalizeUrl(u: string | null | undefined): string | null {
     url.hash = ''; url.hostname = url.hostname.toLowerCase().replace(/^www\./, '');
     url.protocol = 'https:';
     [...url.searchParams.keys()].forEach(k => { if (TRACKING.test(k)) url.searchParams.delete(k); });
+    url.searchParams.sort(); // 参数顺序不同的同一链接应规范成同一个 URL
     url.pathname = url.pathname.replace(/\/(index|default)\.(html?|php|aspx?)$/i, '/');
     if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\/+$/, '');
     if (url.port === '443' || url.port === '80') url.port = '';
