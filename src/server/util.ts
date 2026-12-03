@@ -61,6 +61,16 @@ function sharedIdentity(host: string, u: URL): string | null {
     const id = u.searchParams.get('id');
     if (id && /^\d+$/.test(id)) return `url:${host}/item/${id}`;
   }
+  if (host === 'chrome.google.com') {
+    // /webstore/detail/<name>/<extension-id>：扩展 id 才是唯一标识
+    const m = /^\/webstore\/detail\/[^/]+\/([a-p]{32}|[^/]+)/i.exec(u.pathname);
+    if (m) return `url:${host}/webstore/detail/${m[1].toLowerCase()}`;
+  }
+  if (host === 'huggingface.co') {
+    // Spaces / Datasets 的路径多一层前缀：/spaces/<owner>/<name>
+    const m = /^\/(spaces|datasets)\/([^/]+)\/([^/]+)/i.exec(u.pathname);
+    if (m) return `url:${host}/${m[1].toLowerCase()}/${m[2].toLowerCase()}/${m[3].toLowerCase()}`;
+  }
   return null;
 }
 export function productDedupKey(p: { name: string; url?: string | null }): string {

@@ -24,3 +24,17 @@ test('GitHub 等原有行为不变：owner/repo 为一个产品，子路径并�
   assert.equal(key('https://github.com/a/b/issues'), 'url:github.com/a/b')
   assert.notEqual(key('https://github.com/a/b'), key('https://github.com/c/d'))
 })
+
+test('Chrome 应用店：扩展 id 区分不同扩展', () => {
+  const a = 'https://chrome.google.com/webstore/detail/foo/' + 'a'.repeat(32)
+  const b = 'https://chrome.google.com/webstore/detail/bar/' + 'b'.repeat(32)
+  assert.notEqual(key(a), key(b))
+  assert.equal(key(a), key('https://chrome.google.com/webstore/detail/foo-renamed/' + 'a'.repeat(32)))
+})
+
+test('Hugging Face：同一 owner 的不同 Space/Dataset 是不同产品；模型路径保持不变', () => {
+  assert.notEqual(key('https://huggingface.co/spaces/own/s1'), key('https://huggingface.co/spaces/own/s2'))
+  assert.notEqual(key('https://huggingface.co/datasets/own/d1'), key('https://huggingface.co/datasets/own/d2'))
+  assert.equal(key('https://huggingface.co/spaces/own/s1/tree/main'), key('https://huggingface.co/spaces/own/s1'))
+  assert.equal(key('https://huggingface.co/own/model1'), 'url:huggingface.co/own/model1')
+})
