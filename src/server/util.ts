@@ -16,6 +16,8 @@ const TRACKING = /^(utm_|ref$|ref_|via$|source$|fbclid|gclid|dclid|msclkid|yclid
 export function normalizeUrl(u: string | null | undefined): string | null {
   if (!u) return null;
   let s = String(u).trim(); if (!s) return null;
+  // 非网页协议（ftp://、mailto:、javascript: 等）不是产品网址；不能被硬套 https:// 后变成 host:ftp 之类的脏 key
+  if (/^(?:[a-z][a-z0-9+.-]*:\/\/|(?:mailto|javascript|tel|sms|data|file|blob|about):)/i.test(s) && !/^https?:\/\//i.test(s)) return null;
   if (!/^https?:\/\//i.test(s)) s = 'https://' + s;
   try {
     const url = new URL(s);
