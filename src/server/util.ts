@@ -95,7 +95,11 @@ export function safeJson<T>(s: any, d: T): T { if (s == null || s === '') return
 /** 解码 HTML 实体（含数字实体 &#8216; / &#x2019;），用于入库前清洗抓取文本 */
 export function decodeEntities(s: string): string { const named: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', hellip: '…', mdash: '—', ndash: '–', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”' };
   return String(s ?? '').replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => e[0] === '#' ? (() => { const c = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10); return c > 0 && c < 0x110000 ? String.fromCodePoint(c) : m; })() : named[e.toLowerCase()] ?? m); }
-export function stripHtml(s: string): string { return String(s || '').replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim(); }
+export function stripHtml(s: string): string {
+  // 先去标签，再一次性解码实体：此前链式 replace 会把 &amp;lt; 二次解码成 <，且不认 &#8217; 等数字实体
+  const noTags = String(s || '').replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ');
+  return decodeEntities(noTags).replace(/\s+/g, ' ').trim();
+}
 
 /** 按 DB 写版本号缓存；可选 TTL：抓取时 rev 狂涨，靠 TTL 避免聚合被打穿 */
 // 按 DB 实例隔离缓存（避免多库/测试间串数据）；rev 变化时仅当上次计算昂贵（≥150ms，大库）才在 TTL 内复用旧值
