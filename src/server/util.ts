@@ -16,12 +16,15 @@ const TRACKING = /^(utm_|ref$|ref_|via$|source$|fbclid|gclid|dclid|msclkid|yclid
 export function normalizeUrl(u: string | null | undefined): string | null {
   if (!u) return null;
   let s = String(u).trim(); if (!s) return null;
+  // 非网页协议（ftp://、mailto:、javascript: 等）不是产品网址；不能被硬套 https:// 后变成 host:ftp 之类的脏 key
+  if (/^(?:[a-z][a-z0-9+.-]*:\/\/|(?:mailto|javascript|tel|sms|data|file|blob|about):)/i.test(s) && !/^https?:\/\//i.test(s)) return null;
   if (!/^https?:\/\//i.test(s)) s = 'https://' + s;
   try {
     const url = new URL(s);
     url.hash = ''; url.hostname = url.hostname.toLowerCase().replace(/^www\./, '');
     url.protocol = 'https:';
     [...url.searchParams.keys()].forEach(k => { if (TRACKING.test(k)) url.searchParams.delete(k); });
+    url.searchParams.sort(); // 参数顺序不同的同一链接应规范成同一个 URL
     url.pathname = url.pathname.replace(/\/(index|default)\.(html?|php|aspx?)$/i, '/');
     if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\/+$/, '');
     if (url.port === '443' || url.port === '80') url.port = '';
@@ -43,6 +46,36 @@ export function isSharedHost(host: string | null | undefined): boolean {
   if (!host) return false; host = host.toLowerCase().replace(/^www\./, '');
   return SHARED_HOSTS.has(host) || [...SHARED_HOSTS].some(h => host!.endsWith('.' + h));
 }
+/**
+ * 共享域名下“一个产品”的身份取决于站点自己的 URL 结构：
+ * 默认取前两段路径（github.com/owner/repo），但 App Store / Google Play / Hacker News 的产品标识在 id 或查询参数里，
+ * 只取前两段会让整个站点的所有条目被并成同一个产品。
+ */
+function sharedIdentity(host: string, u: URL): string | null {
+  if (host === 'apps.apple.com') {
+    const m = /\/id(\d+)(?:[/?#]|$)/.exec(u.pathname);
+    if (m) return `url:${host}/id${m[1]}`;
+  }
+  if (host === 'play.google.com') {
+    const id = u.searchParams.get('id');
+    if (id) return `url:${host}/store/apps/${id.toLowerCase()}`;
+  }
+  if (host === 'news.ycombinator.com') {
+    const id = u.searchParams.get('id');
+    if (id && /^\d+$/.test(id)) return `url:${host}/item/${id}`;
+  }
+  if (host === 'chrome.google.com') {
+    // /webstore/detail/<name>/<extension-id>：扩展 id 才是唯一标识
+    const m = /^\/webstore\/detail\/[^/]+\/([a-p]{32}|[^/]+)/i.exec(u.pathname);
+    if (m) return `url:${host}/webstore/detail/${m[1].toLowerCase()}`;
+  }
+  if (host === 'huggingface.co') {
+    // Spaces / Datasets 的路径多一层前缀：/spaces/<owner>/<name>
+    const m = /^\/(spaces|datasets)\/([^/]+)\/([^/]+)/i.exec(u.pathname);
+    if (m) return `url:${host}/${m[1].toLowerCase()}/${m[2].toLowerCase()}/${m[3].toLowerCase()}`;
+  }
+  return null;
+}
 export function productDedupKey(p: { name: string; url?: string | null }): string {
   const n = normalizeUrl(p.url);
   if (n) {
@@ -50,7 +83,7 @@ export function productDedupKey(p: { name: string; url?: string | null }): strin
     const shared = SHARED_HOSTS.has(host) || [...SHARED_HOSTS].some(h => host.endsWith('.' + h) && (h.includes('.app') || h.includes('.site') || h === 'itch.io'));
     if (shared) {
       if (host.endsWith('.vercel.app') || host.endsWith('.netlify.app') || host.endsWith('.notion.site') || host.endsWith('.itch.io')) return 'host:' + host;
-      return 'url:' + host + u.pathname.split('/').slice(0, 3).join('/').toLowerCase();
+      return sharedIdentity(host, u) ?? 'url:' + host + u.pathname.split('/').slice(0, 3).join('/').toLowerCase();
     }
     return 'host:' + host;
   }
@@ -63,7 +96,11 @@ export function safeJson<T>(s: any, d: T): T { if (s == null || s === '') return
 /** 解码 HTML 实体（含数字实体 &#8216; / &#x2019;），用于入库前清洗抓取文本 */
 export function decodeEntities(s: string): string { const named: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', hellip: '…', mdash: '—', ndash: '–', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”' };
   return String(s ?? '').replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => e[0] === '#' ? (() => { const c = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10); return c > 0 && c < 0x110000 ? String.fromCodePoint(c) : m; })() : named[e.toLowerCase()] ?? m); }
-export function stripHtml(s: string): string { return String(s || '').replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim(); }
+export function stripHtml(s: string): string {
+  // 先去标签，再一次性解码实体：此前链式 replace 会把 &amp;lt; 二次解码成 <，且不认 &#8217; 等数字实体
+  const noTags = String(s || '').replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ');
+  return decodeEntities(noTags).replace(/\s+/g, ' ').trim();
+}
 
 /** 按 DB 写版本号缓存；可选 TTL：抓取时 rev 狂涨，靠 TTL 避免聚合被打穿 */
 // 按 DB 实例隔离缓存（避免多库/测试间串数据）；rev 变化时仅当上次计算昂贵（≥150ms，大库）才在 TTL 内复用旧值
